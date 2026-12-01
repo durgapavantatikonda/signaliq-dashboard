@@ -14,10 +14,8 @@ access to reach ad servers.
 from __future__ import annotations
 
 import hashlib
-import ipaddress
 import json
 import re
-import socket
 import sys
 import threading
 import time
@@ -46,10 +44,10 @@ from signaliq.audit import run_audit, AuditResult  # noqa: E402
 from signaliq.audience import build_audience_profile, build_display_signals, build_plain_summary  # noqa: E402
 from signaliq.classifier import classify_all  # noqa: E402
 from signaliq.video_ads import analyze_video_ads  # noqa: E402
-from signaliq.bid_analysis import analyze_bidding  # noqa: E402
 from signaliq.parser import load_traffic  # noqa: E402
 from signaliq.capture import run_browser_capture, replay_request  # noqa: E402
 from signaliq.proxy_capture import start_proxy, stop_proxy, proxy_status  # noqa: E402
+from signaliq.safety import check_public_url, fetch_public, UnsafeURL  # noqa: E402
 
 SESSIONS_DIR = ROOT / "sessions"
 SESSIONS_DIR.mkdir(exist_ok=True)
@@ -123,9 +121,8 @@ def _run_capture_job(job_id: str, url: str, username: str, password: str,
                       proxy_server: str = "", proxy_username: str = "",
                       proxy_password: str = "", extra_pages: int = 2,
                       video_watch_seconds: int = 120, find_video_page: bool = True,
-                      use_chrome: bool = False, show_browser: bool = False,
-                      refresh_watch_seconds: int = 60):
-    session_id = f"session_{abs(hash(url + str(time.time()))) % 100000}"
+                      use_chrome: bool = False, show_browser: bool = False):
+    session_id = _new_session_id()
     out_path = SESSIONS_DIR / f"{session_id}.json"
     try:
         _set_job(job_id, status="capturing",
@@ -143,7 +140,6 @@ def _run_capture_job(job_id: str, url: str, username: str, password: str,
             find_video_page=find_video_page,
             use_chrome=use_chrome,
             show_browser=show_browser,
-            refresh_watch_s=refresh_watch_seconds,
         )
         try:
             meta = {k: stats.get(k) for k in (
@@ -155,7 +151,6 @@ def _run_capture_job(job_id: str, url: str, username: str, password: str,
                 step = -(-len(samples) // 900)
                 samples = samples[::step]
             meta["video_samples"] = samples
-            meta["auction_events"] = list(stats.get("auction_events") or [])[:6000]
             meta["chrome_requested"] = bool(use_chrome)
             meta["browser_window_requested"] = bool(show_browser)
             meta["captured_at"] = time.time()
@@ -188,10 +183,16 @@ def _load_meta(session_id: str):
         return None
 
 
+def _new_session_id() -> str:
+    """Random, collision-free session id. (The old hash()%100000 scheme could
+    give two captures the same id and silently overwrite the first one.)"""
+    return "session_" + uuid.uuid4().hex[:12]
+
+
 def _valid_session_id(session_id: str) -> bool:
-    """Session ids are always session_<digits>. Checking this stops a
-    crafted id from reaching outside the sessions folder."""
-    return bool(re.fullmatch(r"session_\d+", session_id or ""))
+    """Checking the format stops a crafted id from reaching outside the
+    sessions folder. Accepts the new hex ids and the older numeric ones."""
+    return bool(re.fullmatch(r"session_(?:[0-9a-f]{12}|\d+)", session_id or ""))
 
 
 # ---------------------------------------------------------------------------
@@ -229,58 +230,29 @@ def _annotate_creatives(session_id: str, video_ads: dict) -> None:
                     mf["local_url"] = f"/api/sessions/{session_id}/creative/{name}"
 
 
-def _check_public_url(url: str) -> None:
-    """Only plain http(s) URLs that resolve to public internet addresses may
-    be downloaded, so this feature can't be used to reach into the machine
-    or network the dashboard runs on."""
-    u = urllib.parse.urlsplit(url)
-    if u.scheme not in ("http", "https") or not u.hostname:
-        raise HTTPException(400, "Only http(s) creative URLs can be saved.")
-    if os.environ.get("SIGNALIQ_ALLOW_PRIVATE_CREATIVES") == "1":
-        return
+def _download_creative(url: str) -> bytes:
+    """Download a creative with every hop checked for public addresses."""
     try:
-        infos = socket.getaddrinfo(u.hostname, u.port or (443 if u.scheme == "https" else 80))
-    except OSError:
-        raise HTTPException(502, "Could not look up the creative's host.")
-    for info in infos:
-        ip = ipaddress.ip_address(info[4][0])
-        if (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast
-                or ip.is_reserved or ip.is_unspecified):
-            raise HTTPException(400, "That creative is on a private/internal address, so it won't be downloaded.")
-
-
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):  # we follow redirects ourselves, re-checking each hop
-        return None
-
-
-def _download_creative(url: str):
-    opener = urllib.request.build_opener(_NoRedirect)
-    for _ in range(4):
-        _check_public_url(url)
-        req = urllib.request.Request(url, headers={
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36",
-            "Accept": "*/*"})
-        try:
-            resp = opener.open(req, timeout=20)
-        except urllib.error.HTTPError as e:
-            loc = e.headers.get("Location") if e.headers else None
-            if e.code in (301, 302, 303, 307, 308) and loc:
-                url = urllib.parse.urljoin(url, loc)
-                continue
-            raise HTTPException(502, f"The ad server answered HTTP {e.code} (the link may have expired).")
-        except Exception as e:  # noqa: BLE001
-            raise HTTPException(502, f"Could not download the creative: {e}")
-        data = bytearray()
-        while True:
-            chunk = resp.read(256 * 1024)
-            if not chunk:
-                break
-            data.extend(chunk)
-            if len(data) > CREATIVE_MAX_BYTES:
-                raise HTTPException(413, "That creative is larger than 60 MB, so it was not saved.")
-        return bytes(data)
-    raise HTTPException(502, "Too many redirects while downloading the creative.")
+        resp = fetch_public(url, headers={
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                          "(KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36",
+            "Accept": "*/*"}, timeout=20)
+    except UnsafeURL as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(502, f"Could not download the creative: {e}")
+    status = getattr(resp, "status", None) or getattr(resp, "code", None)
+    if status is None or status >= 400:
+        raise HTTPException(502, f"The ad server answered HTTP {status} (the link may have expired).")
+    data = bytearray()
+    while True:
+        chunk = resp.read(256 * 1024)
+        if not chunk:
+            break
+        data.extend(chunk)
+        if len(data) > CREATIVE_MAX_BYTES:
+            raise HTTPException(413, "That creative is larger than 60 MB, so it was not saved.")
+    return bytes(data)
 
 
 def _session_detail(session_id: str, result: AuditResult) -> dict:
@@ -296,19 +268,12 @@ def _session_detail(session_id: str, result: AuditResult) -> dict:
     except Exception as exc:  # noqa: BLE001 - never let this break a report
         video_ads = {"has_video_ads": False, "error": str(exc), "summary": {}, "ad_requests": [],
                      "vmaps": [], "timeline": [], "phases": [], "notes": []}
-    try:
-        bidding = analyze_bidding(result.entries, meta)
-    except Exception as exc:  # noqa: BLE001 - never let this break a report
-        bidding = {"available": False, "error": str(exc), "source": "none", "slots": [], "overall": {},
-                   "bidders": [], "notes": []}
     vsum = video_ads.get("summary") or {}
     plain_summary = build_plain_summary(audience, display, {
         "other_ad_requests": sum(1 for e in result.entries if e.category == "Other Ad"),
         "ad_slots": slot_total,
         "video_ads": {"requests": vsum.get("ad_requests", 0), "filled": vsum.get("filled", 0),
                       "no_fill": vsum.get("no_fill", 0), "positions": vsum.get("by_position", {})},
-        "bidding": bidding.get("overall") if bidding.get("available") else None,
-        "bidding_source": bidding.get("source"),
     })
     traffic = [
         {
@@ -330,7 +295,6 @@ def _session_detail(session_id: str, result: AuditResult) -> dict:
     return {
         "session_id": session_id,
         "video_ads": video_ads,
-        "bidding": bidding,
         "audit": result.to_dict(),
         "audience": audience,
         "display": display,
@@ -367,7 +331,6 @@ class CaptureRequest(BaseModel):
     find_video_page: bool = True    # open episode / watch pages if no video plays on the pages visited
     use_chrome: bool = False        # use the installed Google Chrome (has the Widevine DRM module)
     show_browser: bool = False      # show the browser window instead of running invisibly
-    refresh_watch_seconds: int = 60  # stay on the page with ad slots in view so ads refresh (0 = off)
 
 
 class PasteRequest(BaseModel):
@@ -398,6 +361,10 @@ class AppStopRequest(BaseModel):
 
 @app.post("/api/capture")
 def api_capture(req: CaptureRequest):
+    try:
+        check_public_url(req.url)
+    except UnsafeURL as exc:
+        raise HTTPException(400, str(exc))
     job_id = uuid.uuid4().hex[:12]
     with _jobs_lock:
         _jobs[job_id] = {"status": "queued", "message": "Queued.", "created": time.time()}
@@ -415,8 +382,7 @@ def api_capture(req: CaptureRequest):
               proxy_server, proxy_username, proxy_password,
               max(0, min(5, req.extra_pages)),
               max(0, min(300, req.video_watch_seconds)),
-              bool(req.find_video_page), bool(req.use_chrome), bool(req.show_browser),
-              max(0, min(600, req.refresh_watch_seconds))),
+              bool(req.find_video_page), bool(req.use_chrome), bool(req.show_browser)),
         daemon=True,
     )
     t.start()
@@ -532,7 +498,7 @@ def api_paste(req: PasteRequest):
         data = json.loads(req.traffic_json)
     except ValueError as exc:
         raise HTTPException(400, f"Not valid JSON/HAR: {exc}") from exc
-    session_id = f"session_{abs(hash(str(time.time()))) % 100000}"
+    session_id = _new_session_id()
     (SESSIONS_DIR / f"{session_id}.json").write_text(
         json.dumps(data, indent=2), encoding="utf-8")
     result = _load_and_audit(data, req.target_name, req.baseline_daily_revenue)
@@ -552,8 +518,15 @@ def api_replay(req: ReplayRequest):
 # Mobile / CTV app capture (mitmproxy)
 # ---------------------------------------------------------------------------
 
+def _require_proxy_enabled() -> None:
+    if os.environ.get("SIGNALIQ_ENABLE_PROXY", "") != "1":
+        raise HTTPException(403, "Mobile/CTV capture is disabled. Set SIGNALIQ_ENABLE_PROXY=1 "
+                                 "on a machine you run yourself to turn it on.")
+
+
 @app.post("/api/app/start")
 def api_app_start(req: AppStartRequest):
+    _require_proxy_enabled()
     r = start_proxy(req.port)
     if r["status"] == "error":
         raise HTTPException(500, r["error"])
@@ -562,12 +535,14 @@ def api_app_start(req: AppStartRequest):
 
 @app.get("/api/app/status")
 def api_app_status():
+    _require_proxy_enabled()
     return proxy_status()
 
 
 @app.post("/api/app/stop")
 def api_app_stop(req: AppStopRequest):
-    session_id = f"session_{abs(hash(str(time.time()))) % 100000}"
+    _require_proxy_enabled()
+    session_id = _new_session_id()
     out_path = SESSIONS_DIR / f"{session_id}.json"
     r = stop_proxy(str(out_path))
     if r["status"] == "not_running":
@@ -598,4 +573,7 @@ if __name__ == "__main__":
     # actually reachable from outside the container.
     host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "8787"))
+    if host not in ("127.0.0.1", "localhost", "::1") and not (DASHBOARD_USER and DASHBOARD_PASS):
+        raise SystemExit("Refusing to start on a public address without a login. "
+                         "Set SIGNALIQ_USER and SIGNALIQ_PASS first.")
     uvicorn.run("dashboard.server:app", host=host, port=port, reload=False)

@@ -84,21 +84,27 @@ _DEVICETYPE_LABELS = {
 }
 
 
+def _as_dict(value) -> dict:
+    """Captured traffic is untrusted: a field that should be an object may be
+    a string, list or number. Treat anything that isn't an object as empty."""
+    return value if isinstance(value, dict) else {}
+
+
 def _extract_one(entry: TrafficEntry) -> Optional[RequestAudience]:
     body = entry.request_json
     if not isinstance(body, dict) or "imp" not in body:
         return None
 
-    device = body.get("device") or {}
-    app = body.get("app") or {}
-    site = body.get("site") or {}
-    user = body.get("user") or {}
-    regs = body.get("regs") or {}
-    source = body.get("source") or {}
-    geo = device.get("geo") or {}
-    imps = body.get("imp") or []
-    imp0 = imps[0] if imps and isinstance(imps[0], dict) else {}
-    video = imp0.get("video") or {}
+    device = _as_dict(body.get("device"))
+    app = _as_dict(body.get("app"))
+    site = _as_dict(body.get("site"))
+    user = _as_dict(body.get("user"))
+    regs = _as_dict(body.get("regs"))
+    source = _as_dict(body.get("source"))
+    geo = _as_dict(device.get("geo"))
+    imps = body.get("imp") if isinstance(body.get("imp"), list) else []
+    imp0 = _as_dict(imps[0]) if imps else {}
+    video = _as_dict(imp0.get("video"))
 
     eids = user.get("eids") or _get(user, "ext", "eids", default=[])
     providers = []
@@ -147,7 +153,10 @@ def build_audience_profile(entries: list) -> dict:
     for e in entries:
         if e.category != Category.OPENRTB.value:
             continue
-        a = _extract_one(e)
+        try:
+            a = _extract_one(e)
+        except Exception:  # noqa: BLE001 - skip one malformed request, keep the rest
+            a = None
         if a:
             per_request.append(a)
 
@@ -172,7 +181,7 @@ def build_audience_profile(entries: list) -> dict:
         "ip_address": most_common(a.ip for a in per_request),
         "user_agent": most_common(a.ua for a in per_request),
         "device_type": _DEVICETYPE_LABELS.get(devicetype_code, "Unknown")
-        if devicetype_code else "Unknown",
+        if isinstance(devicetype_code, int) else "Unknown",
         "os": most_common(a.os for a in per_request),
         "os_version": most_common(a.osv for a in per_request),
         "device_make": most_common(a.make for a in per_request),
@@ -303,16 +312,6 @@ def build_plain_summary(audience: dict, display: dict, extra: Optional[dict] = N
             lines.append("No ad platforms were detected firing on this page during "
                          "the capture - either it doesn't run programmatic ads, or "
                          "they didn't load in time (try a longer capture duration).")
-
-    bd = (extra or {}).get("bidding") or {}
-    if bd.get("refreshes"):
-        top = (bd.get("wins_by") or [{}])[0]
-        src = "" if (extra or {}).get("bidding_source") == "page" else " (reconstructed from network traffic)"
-        lines.append(f"Bidding: {bd['refreshes']} ad refresh(es) across {bd.get('slots', 0)} slot(s)"
-                     + (f", {bd['auctions']} header-bidding auction(s) averaging {bd.get('avg_bidders_per_auction', 0)} bidders each"
-                        if bd.get("auctions") else "")
-                     + (f". Most wins: {top.get('who')} ({top.get('wins')} of {bd['refreshes']})" if top.get("who") else "")
-                     + src + ". Details are in the Bid Winners tab.")
 
     va = (extra or {}).get("video_ads") or {}
     if va.get("requests"):

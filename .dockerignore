@@ -1,0 +1,8 @@
+.venv/
+.git/
+__pycache__/
+*.pyc
+sessions/
+*.webm
+*.meta
+.DS_Store

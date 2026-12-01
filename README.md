@@ -33,3 +33,15 @@ playwright install chromium
 python -m dashboard.server
 # open http://127.0.0.1:8787
 ```
+
+## Scoring
+
+How every score and risk figure is calculated, with the rules and point values
+from the code, is in [SCORING.md](SCORING.md).
+
+## Security
+
+The dashboard fetches URLs for users, so it is locked down by default: a team
+login is required before it listens on a network address, URL checks block
+internal addresses, and mobile capture is off unless enabled. See
+`dashboard/README.md` for the settings and deployment steps.

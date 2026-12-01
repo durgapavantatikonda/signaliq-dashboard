@@ -65,8 +65,13 @@ def _looks_like_ad(host: str, path: str, query: str) -> bool:
                 or _AD_PARAM_RE.search(query))
 
 
+_BID_PATH_RE = re.compile(r"(^|/)(bid|bids|bidrequest|openrtb)(/|$|\.json)", re.I)
+
+
 def _is_openrtb(entry: TrafficEntry, url_l: str) -> bool:
-    if "/openrtb" in url_l or "/bid" in url_l:
+    # Whole path segments only: "/bidding/api/items" is a shop page, not an
+    # exchange bid endpoint, so it must not be treated as OpenRTB.
+    if "/openrtb" in url_l or _BID_PATH_RE.search(urlparse(url_l).path or ""):
         return True
     if "doubleclick" in url_l and "openrtb" in url_l:
         return True

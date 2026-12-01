@@ -181,17 +181,6 @@
 
   .chk{display:flex;gap:8px;align-items:flex-start;font-size:12px;color:var(--text);margin:9px 0 0;line-height:1.45;cursor:pointer;}
   .chk input{width:auto;margin-top:2px;flex:none;}
-  .kind-pill{font-size:11px;font-weight:600;padding:2px 9px;border-radius:20px;white-space:nowrap;}
-  .kind-header_bidding{background:#ede9fe;color:#6d28d9;} .kind-ad_server{background:#e0f2fe;color:#0369a1;}
-  .kind-highest_bid{background:#fef3c7;color:#b45309;} .kind-none{background:#f3f4f6;color:#6b7280;}
-  .bw-bar{height:8px;background:#e5e7eb;border-radius:4px;overflow:hidden;min-width:90px;}
-  .bw-bar i{display:block;height:100%;background:var(--info);}
-  .bw-sub{font-family:var(--mono);font-size:11.5px;font-weight:400;color:var(--muted);margin-left:8px;}
-  .bw-row{cursor:pointer;} .bw-row td{vertical-align:middle;}
-  .bw-detail td{background:#f8fafc;padding:12px 14px;}
-  .bw-st-won{color:#15803d;font-weight:700;} .bw-st-bid{color:var(--text);} .bw-st-no\ bid,.bw-st-timeout,.bw-st-rejected,.bw-st-no\ answer\ recorded{color:var(--muted-2);}
-  .va-trydetail{font-family:var(--sans);font-size:12px;color:var(--muted);line-height:1.6;white-space:normal;}
-  .va-trydetail img{max-width:440px;width:100%;border:1px solid var(--line);border-radius:8px;display:block;margin-top:8px;}
   .va-timeline{position:relative;height:74px;margin:6px 4px 22px;}
   .va-line{position:absolute;left:0;right:0;top:34px;height:3px;background:var(--line);border-radius:2px;}
   .va-dot{position:absolute;top:23px;height:24px;padding:0 8px;transform:translateX(-50%);border-radius:12px;color:#fff;font-size:10.5px;
@@ -252,10 +241,6 @@
         <div><label title="How long to watch a video, per page. It plays muted (at least ~20 seconds of real playback), then jumps to 25%, 50%, 75% and the end so mid-roll and post-roll ads get triggered, waiting for each ad. 0 = don't play video.">Video ads watch (sec)</label><input id="cap-vwatch" type="number" min="0" max="300" value="120" /></div>
       </div>
       <div style="font-size:11px;color:var(--muted-2);line-height:1.5;margin:6px 0 0;">Extra pages follows real internal links (0 = main page only). Video watch plays the page's video and jumps to 25/50/75/100% to trigger mid- and post-roll ads (0 = off).</div>
-      <div class="row2" style="margin-top:8px;">
-        <div><label title="After scrolling, stay on the page this many seconds with the ad slots in view, so ads can refresh. Every header-bidding auction and ad render is recorded: who was asked, who answered, and who won. 0 = don't wait.">Watch ad refreshes (sec)</label><input id="cap-refresh" type="number" min="0" max="600" value="60" /></div>
-        <div style="font-size:11px;color:var(--muted-2);line-height:1.5;padding-top:24px;">Records bids and winners per slot. 0 = off.</div>
-      </div>
       <details style="margin:10px 0 0;">
         <summary style="cursor:pointer;font-size:12px;color:var(--muted);">Video &amp; browser options</summary>
         <label class="chk"><input type="checkbox" id="cap-findvideo" checked /> Find a video page automatically (open episode / watch pages if no video plays here)</label>
@@ -361,7 +346,6 @@ $('cap-run').addEventListener('click', async () => {
     baseline_daily_revenue: parseFloat($('cap-rev').value||'5000'),
     extra_pages: (() => { const v = parseInt($('cap-pages').value, 10); return isNaN(v) ? 2 : Math.max(0, Math.min(5, v)); })(),
     video_watch_seconds: (() => { const v = parseInt($('cap-vwatch').value, 10); return isNaN(v) ? 120 : Math.max(0, Math.min(300, v)); })(),
-    refresh_watch_seconds: (() => { const v = parseInt($('cap-refresh').value, 10); return isNaN(v) ? 60 : Math.max(0, Math.min(600, v)); })(),
     find_video_page: $('cap-findvideo').checked,
     use_chrome: $('cap-chrome').checked,
     show_browser: $('cap-show').checked,
@@ -641,7 +625,6 @@ function render(data){
       <div class="tab active" data-tab="overview">Overview</div>
       <div class="tab" data-tab="audience">Audience & Signals</div>
       <div class="tab" data-tab="videoads">Video Ads</div>
-      <div class="tab" data-tab="bidding">Bid Winners</div>
       <div class="tab" data-tab="anomalies">Anomalies &amp; RCA</div>
       <div class="tab" data-tab="traffic">Raw Traffic</div>
       <div class="tab" data-tab="recording">Recording</div>
@@ -662,10 +645,6 @@ function render(data){
     <div class="tabpanel" id="tab-audience">
       ${renderDisplaySignalsPanel(display)}
       ${renderAudiencePanel(audience)}
-    </div>
-
-    <div class="tabpanel" id="tab-bidding">
-      ${renderBiddingPanel(data)}
     </div>
 
     <div class="tabpanel" id="tab-videoads">
@@ -702,7 +681,6 @@ function render(data){
   wireReplay();
   wireTrafficTable(traffic);
   wireVideoAds(data);
-  wireBidding(data);
 }
 
 function arcSvg(pct, color){
@@ -1144,14 +1122,13 @@ function renderVideoAdsPanel(data){
     playNote = 'The capture did not play any video (Video ads watch was 0, or this session was pasted rather than captured).';
   }
   const tried = vw.length ? `<div class="pk" style="font-size:11px;color:var(--muted);margin:14px 0 6px;">Video pages tried</div>
-    <table><thead><tr><th>Page</th><th>Result</th><th>Details</th><th></th></tr></thead><tbody>${vw.map((v, vi) => `<tr class="tried-row" data-vi="${vi}">
+    <table><thead><tr><th>Page</th><th>Result</th><th>Details</th></tr></thead><tbody>${vw.map(v => `<tr>
       <td class="page-cell" style="max-width:260px;" title="${escapeHtml(v.page || '')}">${escapeHtml(pagePath(v.page))}</td>
       <td>${v.found ? '<span style="color:#15803d;">played ✓</span>' : '<span style="color:var(--muted);">not used</span>'}</td>
       <td style="font-family:var(--sans);white-space:normal;">${escapeHtml(v.found
         ? 'watched ' + (v.watched_s || '?') + 's' + (v.duration_s ? ', video is ' + Math.round(v.duration_s) + 's long' : '') +
           ((v.jumps || []).length ? ', jumped to ' + v.jumps.join('%, ') + '%' : '')
-        : (v.reason || ''))}</td>
-      <td>${(v.diag || v.screenshot) ? '<a href="#" class="tried-more" style="font-size:12px;">what the page showed</a>' : ''}</td></tr>`).join('')}</tbody></table>` : '';
+        : (v.reason || ''))}</td></tr>`).join('')}</tbody></table>` : '';
   if(!va || !va.has_video_ads){
     return `<div class="panel-box"><h4>Video ads</h4>
       <p style="font-size:13px;line-height:1.65;margin:0 0 10px;">No video ad requests (VAST or VMAP) were found in this capture.</p>
@@ -1254,116 +1231,6 @@ function renderVideoAdsPanel(data){
     </div>${vmaps}`;
 }
 
-function triedDetailHtml(v){
-  const d = v.diag || {};
-  const li = [];
-  if(d.title) li.push('Page title: <b>' + escapeHtml(d.title) + '</b>');
-  if(d.videos !== undefined) li.push('Video elements on the page: <b>' + d.videos + '</b>');
-  if((d.iframes || []).length) li.push('Embedded frames from: ' + d.iframes.map(escapeHtml).join(', '));
-  if((d.play_buttons || []).length) li.push('Buttons that looked like “play”: ' + d.play_buttons.map(escapeHtml).join(' · '));
-  if(d.bot_check) li.push('<b style="color:#b45309;">The page looks like a bot check / access-denied page.</b>');
-  if(d.geo_block) li.push('<b style="color:#b45309;">The page says the video is not available in this region.</b>');
-  if(d.login_wall) li.push('<b style="color:#b45309;">The page asks to log in or sign up.</b>');
-  return `<tr class="tried-detail"><td colspan="4"><div class="va-trydetail">
-    ${li.length ? '<ul style="margin:0;padding-left:18px;">' + li.map(x => '<li>' + x + '</li>').join('') + '</ul>' : ''}
-    ${v.screenshot ? '<img src="' + v.screenshot + '" alt="What the page looked like" />' : ''}</div></td></tr>`;
-}
-
-const KIND_LABELS = {header_bidding: 'Header bidding', ad_server: 'Ad server', highest_bid: 'Highest bid', none: 'No ad'};
-function fmtCpm(v, cur){
-  if(v === null || v === undefined) return '—';
-  const sym = (!cur || cur === 'USD') ? '$' : cur + ' ';
-  return sym + Number(v).toFixed(2);
-}
-function kindPill(kind){ return `<span class="kind-pill kind-${escapeHtml(kind)}">${escapeHtml(KIND_LABELS[kind] || kind)}</span>`; }
-
-function renderBiddingPanel(data){
-  const b = data.bidding;
-  if(!b || !b.available){
-    return `<div class="panel-box"><h4>Bid winners</h4>
-      <p style="font-size:13px;line-height:1.65;margin:0 0 10px;">No header-bidding auctions or Ad Manager slot renders were recorded for this capture.</p>
-      <ul style="margin:0;padding-left:18px;font-size:12.5px;color:var(--muted);line-height:1.7;">
-        <li>Check that <b>Watch ad refreshes</b> was above 0 — the page needs time with its ad slots in view.</li>
-        <li>The site may run its auctions on a server (server-side header bidding), or serve ads without Google Ad Manager, which can't be read from the browser.</li>
-        <li>Ad slots inside iframes of other sites can't be seen. The <b>Overview</b> tab's “Ad slots on the pages” and the <b>Raw Traffic</b> tab still show what loaded.</li>
-      </ul>${b && b.error ? `<p style="font-size:12px;color:var(--crit);">Analysis error: ${escapeHtml(b.error)}</p>` : ''}</div>`;
-  }
-  const o = b.overall || {};
-  const exact = b.source === 'page';
-  const wins = (o.wins_by || []).map(w => `<tr><td><b>${escapeHtml(w.who)}</b></td><td>${kindPill(w.kind)}</td>
-      <td>${w.wins} of ${o.refreshes}</td>
-      <td><div class="bw-bar" title="${w.share}%"><i style="width:${w.share}%"></i></div></td><td>${w.share}%</td></tr>`).join('');
-  const bidders = (b.bidders || []).map(x => `<tr><td><b>${escapeHtml(x.name)}</b></td><td>${x.asked}</td><td>${x.bid}</td>
-      <td>${x.no_bid}</td><td>${x.timeout}</td><td>${x.wins}</td><td>${fmtCpm(x.avg_cpm)}</td><td>${fmtCpm(x.max_cpm)}</td></tr>`).join('');
-  const slots = (b.slots || []).map((sl, si) => {
-    const winsText = (sl.summary.wins_by || []).map(w => `<b>${escapeHtml(w.who)}</b> won ${w.wins} of ${sl.summary.refreshes}`).join(' · ');
-    const rows = sl.cycles.map((c, ci) => `<tr class="bw-row" data-slot="${si}" data-cycle="${ci}">
-        <td>${c.n}</td><td>${fmtOffset(c.offset_s)}</td><td>${c.bid_requests}</td><td>${c.bids}</td><td>${c.no_bids}</td><td>${c.timeouts}</td>
-        <td><b>${escapeHtml(c.winner.who)}</b><br>${kindPill(c.winner.kind)}</td><td>${fmtCpm(c.winner.cpm, c.winner.currency)}</td>
-        <td style="font-family:var(--sans);white-space:normal;color:var(--muted);">${escapeHtml(c.winner.basis || '')}</td>
-        <td style="color:var(--info);font-family:var(--sans);">details</td></tr>`).join('');
-    return `<div class="panel-box"><h4>${escapeHtml(sl.slot)}${sl.ad_unit ? `<span class="bw-sub">${escapeHtml(sl.ad_unit)}</span>` : ''}</h4>
-      <p style="font-size:12.5px;line-height:1.65;margin:0 0 12px;">Refreshed <b>${sl.summary.refreshes}</b> time${sl.summary.refreshes === 1 ? '' : 's'}. ${winsText}</p>
-      <table><thead><tr><th>Refresh</th><th>Time</th><th>Bid requests</th><th>Bids</th><th>No bid</th><th>Timeout</th><th>Winner</th><th>CPM</th><th>How we know</th><th></th></tr></thead>
-      <tbody>${rows}</tbody></table></div>`;
-  }).join('');
-  return `<div class="panel-box"><h4>Bid winners</h4>
-      <div style="margin-bottom:14px;">${exact
-        ? '<span class="origin-pill">Exact: read from the page\'s own Prebid and Ad Manager events</span>'
-        : '<span class="origin-pill warn">Approximate: reconstructed from network traffic</span>'}</div>
-      <div class="profile-grid" style="margin-bottom:16px;">
-        ${pf('Ad slots', o.slots || 0)}${pf('Refreshes (ad renders)', o.refreshes || 0)}${pf('Header-bidding auctions', o.auctions || 0)}
-        ${pf('Bidders seen', o.bidders_seen || 0)}${pf('Avg bidders per auction', o.avg_bidders_per_auction || 0)}
-        ${pf('Won by header bidding', o.header_bidding_wins || 0)}${pf('Won by ad server', o.ad_server_wins || 0)}${pf('Empty / no ad', o.empty || 0)}
-      </div>
-      <div class="pk" style="font-size:11px;color:var(--muted);margin:6px 0;">Who won across all refreshes</div>
-      <table><thead><tr><th>Winner</th><th>Type</th><th>Refreshes won</th><th>Share</th><th></th></tr></thead><tbody>${wins}</tbody></table>
-      ${bidders ? `<div class="pk" style="font-size:11px;color:var(--muted);margin:18px 0 6px;">Every bidder</div>
-      <table><thead><tr><th>Bidder</th><th>Asked</th><th>Bid</th><th>No bid</th><th>Timeout</th><th>Won</th><th>Avg CPM</th><th>Highest CPM</th></tr></thead><tbody>${bidders}</tbody></table>` : ''}
-      <div class="va-actions" style="margin-top:14px;"><button id="bw-csv" class="tf-btn">Download every bid as CSV</button></div>
-      <ul style="margin:12px 0 0;padding-left:18px;font-size:11.5px;color:var(--muted-2);line-height:1.6;">${(b.notes || []).map(n => `<li>${escapeHtml(n)}</li>`).join('')}</ul>
-    </div>${slots}`;
-}
-
-function wireBidding(data){
-  const root = document.getElementById('tab-bidding');
-  if(!root || !data.bidding || !data.bidding.available) return;
-  const slots = data.bidding.slots || [];
-  root.addEventListener('click', e => {
-    const csv = e.target.closest('#bw-csv');
-    if(csv){
-      const head = ['slot','refresh','time_offset_s','bid_requests','bidder','result','cpm','currency','size','response_ms','is_winner','winner'];
-      const lines = [head.join(',')];
-      slots.forEach(sl => sl.cycles.forEach(c => {
-        const rowsOut = c.rows.length ? c.rows : [{name: '', status: '', cpm: null}];
-        rowsOut.forEach(r => lines.push([sl.slot, c.n, c.offset_s ?? '', c.bid_requests, r.name, r.status, r.cpm ?? '', r.currency || '',
-          r.size || '', r.response_ms ?? '', r.status === 'won' ? 'yes' : '', c.winner.who].map(_csvCell).join(',')));
-      }));
-      const blob = new Blob(['\ufeff' + lines.join('\n')], {type: 'text/csv;charset=utf-8'});
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'signaliq-bids.csv';
-      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1500);
-      return;
-    }
-    const row = e.target.closest('.bw-row');
-    if(!row) return;
-    const next = row.nextElementSibling;
-    if(next && next.classList.contains('bw-detail')){ next.remove(); return; }
-    const c = slots[parseInt(row.dataset.slot, 10)].cycles[parseInt(row.dataset.cycle, 10)];
-    const bids = c.rows.length ? `<table><thead><tr><th>Bidder</th><th>Result</th><th>CPM</th><th>Size</th><th>Answered in</th><th>Deal</th></tr></thead><tbody>
-      ${c.rows.map(r => `<tr><td><b>${escapeHtml(r.name)}</b>${r.bidder && r.bidder !== r.name ? ' <span style="color:var(--muted-2);">(' + escapeHtml(r.bidder) + ')</span>' : ''}</td>
-        <td class="bw-st-${escapeHtml(r.status)}">${escapeHtml(r.status)}${r.reason ? ' (' + escapeHtml(r.reason) + ')' : ''}</td><td>${fmtCpm(r.cpm, r.currency)}</td>
-        <td>${escapeHtml(r.size || '—')}</td><td>${r.response_ms != null ? Math.round(r.response_ms) + ' ms' : '—'}</td><td>${escapeHtml(r.deal || '—')}</td></tr>`).join('')}
-      </tbody></table>` : '<p style="margin:0;font-size:12.5px;color:var(--muted);">No header-bidding auction was recorded for this refresh.</p>';
-    const sent = Object.entries(c.sent_to_ad_server || {}).map(([k, v]) => `${escapeHtml(k)}=${escapeHtml(v)}`).join(' · ');
-    const rd = c.render ? `Ad Manager ${c.render.is_empty ? 'returned an empty slot' : 'rendered line item <b>' + escapeHtml(c.render.line_item_id ?? '?') + '</b>, creative ' + escapeHtml(c.render.creative_id ?? '?')}${c.render.size ? ' (' + escapeHtml(c.render.size) + ')' : ''}.` : '';
-    row.insertAdjacentHTML('afterend', `<tr class="bw-detail"><td colspan="10">
-      <p style="margin:0 0 8px;font-size:12.5px;"><b>${escapeHtml(c.winner.who)}</b> — ${escapeHtml(c.winner.detail || '')}</p>
-      ${bids}
-      ${sent ? `<p style="margin:10px 0 0;font-size:11.5px;color:var(--muted);font-family:var(--mono);">Sent to the ad server: ${sent}</p>` : ''}
-      ${rd ? `<p style="margin:6px 0 0;font-size:12px;color:var(--muted);">${rd}</p>` : ''}</td></tr>`);
-  });
-}
-
 function jumpToRecording(offset){
   const tab = document.querySelector('.tab[data-tab="recording"]');
   if(tab) tab.click();
@@ -1378,16 +1245,6 @@ function wireVideoAds(data){
   if(!root || !data.video_ads) return;
   const ads = data.video_ads.ad_requests || [];
   root.addEventListener('click', async e => {
-    const more = e.target.closest('.tried-more');
-    if(more){
-      e.preventDefault();
-      const tr = more.closest('tr.tried-row');
-      const nxt = tr.nextElementSibling;
-      if(nxt && nxt.classList.contains('tried-detail')){ nxt.remove(); return; }
-      const vwList = (data.capture_meta && data.capture_meta.video_watch) || [];
-      tr.insertAdjacentHTML('afterend', triedDetailHtml(vwList[parseInt(tr.dataset.vi, 10)] || {}));
-      return;
-    }
     const btn = e.target.closest('button[data-act]');
     if(!btn) return;
     const card = btn.closest('.va-card'); if(!card) return;
