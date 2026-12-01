@@ -85,3 +85,40 @@ Then open **http://127.0.0.1:8787** in your browser.
   reachable at `POST /api/app/start`, `GET /api/app/status`,
   `POST /api/app/stop` if you want to wire a UI tab for it later — the
   backend already supports it.
+
+## Settings (environment variables)
+
+| Variable | Purpose |
+|---|---|
+| `SIGNALIQ_USER`, `SIGNALIQ_PASS` | Team login (HTTP Basic). **Required** before the server will listen on any address other than 127.0.0.1. |
+| `SIGNALIQ_ENABLE_PROXY=1` | Turns on the mobile/CTV capture endpoints (`/api/app/*`). They open a proxy on the network, so they are off by default. Use on a machine you run yourself. |
+| `SIGNALIQ_ALLOW_PRIVATE=1` | Lets captures, replays, and creative downloads reach private or localhost addresses. For local testing only. Never set on a public server. |
+| `HOST`, `PORT` | Bind address (default `127.0.0.1:8787`). |
+| `DEFAULT_PROXY_SERVER`, `DEFAULT_PROXY_USERNAME`, `DEFAULT_PROXY_PASSWORD` | Optional default proxy for captures. |
+
+## Safety checks
+
+Every place the server fetches a URL on someone's behalf goes through
+`signaliq/safety.py`:
+
+- only `http` and `https` are allowed (no `file://`, `ftp://`, and so on)
+- the host must resolve only to public addresses (no localhost, private
+  networks, link-local, or cloud metadata addresses)
+- redirects are followed one hop at a time, and each hop is checked
+- while a capture runs, the browser aborts any request to a private address,
+  so an ad or iframe can't reach the server's internal network
+
+## Deploying
+
+The included `Dockerfile` runs the dashboard on port 8787 and sets
+`HOST=0.0.0.0`, so set the login variables on the host:
+
+```bash
+docker build -t signaliq .
+docker run -p 8787:8787 -e SIGNALIQ_USER=team -e SIGNALIQ_PASS='use-a-long-password' signaliq
+```
+
+Captured sessions are written to `/app/sessions` inside the container. They
+disappear when the container is replaced unless you mount a volume there.
+
+Scoring is explained in full in [`../SCORING.md`](../SCORING.md).

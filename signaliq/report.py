@@ -112,7 +112,7 @@ def render_markdown_report(result: AuditResult) -> str:
     add("")
     add("---")
 
-    add("### AI Root Cause Analysis (RCA)")
+    add("### Root Cause Analysis (RCA)")
     add(f"*   **Primary Finding**: {result.rca.primary_finding}")
     add(f"*   **Causal Evidence**: {result.rca.causal_evidence}")
     add(f"*   **Root Cause Hypothesis**: {result.rca.hypothesis}")

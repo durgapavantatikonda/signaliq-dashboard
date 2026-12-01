@@ -56,7 +56,6 @@ HEADER_BIDDING = {
     "adform.net": "Adform",
     "adform.com": "Adform",
     "smartadserver.com": "Smart AdServer (Equativ)",
-    "yahoo.com/ads": "Yahoo Advertising",
     "gemini.yahoo.com": "Yahoo Gemini",
     "kargo.com": "Kargo",
     "teads.tv": "Teads",

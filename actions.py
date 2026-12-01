@@ -2,6 +2,7 @@
 
 import json
 import time
+import uuid
 from pathlib import Path
 
 from sema4ai.actions import action
@@ -16,6 +17,11 @@ from signaliq.proxy_capture import start_proxy, stop_proxy, proxy_status
 
 SESSIONS_DIR = Path("sessions")
 SESSIONS_DIR.mkdir(exist_ok=True)
+
+
+def _new_session_id() -> str:
+    """Random id; the old hash()%100000 scheme could overwrite a session."""
+    return "session_" + uuid.uuid4().hex[:12]
 
 
 @action
@@ -34,7 +40,7 @@ def run_browser_capture(url: str, username: str = "", password: str = "",
     Returns:
         session_id plus capture stats (request count, login status).
     """
-    session_id = f"session_{abs(hash(url + str(time.time()))) % 100000}"
+    session_id = _new_session_id()
     out = SESSIONS_DIR / f"{session_id}.json"
     try:
         stats = _browser_capture(url, username=username, password=password,
@@ -102,7 +108,7 @@ def stop_app_capture() -> str:
     Returns:
         session_id and capture stats.
     """
-    session_id = f"session_{abs(hash(str(time.time()))) % 100000}"
+    session_id = _new_session_id()
     out = SESSIONS_DIR / f"{session_id}.json"
     r = stop_proxy(str(out))
     if r["status"] == "not_running":
